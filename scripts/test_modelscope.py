@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 
 BASE_URL = "https://api-inference.modelscope.cn/v1"
-MODEL = "deepseek-ai/DeepSeek-V4.1-Flash-1214"
+MODEL = "deepseek-ai/DeepSeek-V4-Pro"
 
 
 def classify_error(status: int, body: str) -> str:
