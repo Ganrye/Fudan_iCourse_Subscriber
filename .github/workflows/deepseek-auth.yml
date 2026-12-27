@@ -1,0 +1,37 @@
+name: Check DeepSeek access
+on:
+  push:
+    branches: [test/deepseek-auth-8129bc5]
+permissions: {}
+jobs:
+  verify:
+    if: github.event.created && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check official API access without generating text
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+        shell: python
+        run: |
+          import http.client
+          import json
+          import os
+
+          key = os.environ.get("DEEPSEEK_API_KEY", "").strip()
+          if not key or not key.isascii() or not key.isprintable() or " " in key:
+              raise SystemExit("Missing or malformed credential")
+          conn = http.client.HTTPSConnection("api.deepseek.com", timeout=30)
+          try:
+              conn.request("GET", "/models", headers={"Authorization": "Bearer " + key})
+              response = conn.getresponse()
+              if response.status != 200:
+                  raise SystemExit(f"Access check failed (HTTP {response.status})")
+              ids = {item["id"] for item in json.loads(response.read())["data"]}
+          except Exception:
+              raise SystemExit("Connection or response format error") from None
+          finally:
+              conn.close()
+          if not {"deepseek-v4-pro", "deepseek-flash"}.issubset(ids):
+              raise SystemExit("Access OK (HTTP 200), model check incomplete")
+          print("Access and model check passed (HTTP 200)")
