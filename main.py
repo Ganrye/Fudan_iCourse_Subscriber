@@ -13,6 +13,7 @@ AudioDownloader.  This file does only orchestration:
 Anything more interesting belongs in one of ``src/*`` modules.
 """
 
+import os
 import time
 import traceback
 
@@ -151,15 +152,15 @@ def _drive_lectures(client: ICourseClient, db: Database,
                     scheduler: Scheduler, transcriber: Transcriber,
                     summarizer: Summarizer, reporter: Reporter,
                     all_lectures: list[tuple[str, str, dict]],
-                    email_items: list) -> None:
-    """Phase 2: run each lecture through LectureRunner.
+                    email_items: list) -> int:
+    """Run all lectures and return the number of failed summaries.
 
     Pre-schedules the first lecture's prefetch (audio + images) before
     entering the loop; subsequent prefetches are kicked off from inside
     each LectureRunner.run via ``next_info``.
     """
     if not all_lectures:
-        return
+        return 0
 
     runner = LectureRunner(
         client, db, scheduler, transcriber, summarizer, reporter,
@@ -197,6 +198,8 @@ def _drive_lectures(client: ICourseClient, db: Database,
             # PPTPipeline.submit released the cache.
             scheduler.image_cache.discard(sub_id)
             scheduler.audio_downloader.release(sub_id)
+
+    return runner.summary_failures
 
 
 def _send_email(emailer: Emailer | None, db: Database, reporter: Reporter,
@@ -291,8 +294,8 @@ def _crawl_semester_catalog(client: ICourseClient, db: Database,
     reporter.info("Semester catalog crawl complete.")
 
 
-def run():
-    """Single execution of the full pipeline."""
+def run() -> int:
+    """Run the full pipeline, returning this run's summary failure count."""
     reporter = Reporter()
     reporter.run_header()
 
@@ -324,13 +327,13 @@ def run():
         # Crawl-only mode: nothing to process, just persist + exit.
         reporter.info("\n[Crawl-only mode] No COURSE_IDS — skipping lectures.")
         reporter.run_footer()
-        return
+        return 0
 
     scheduler = Scheduler(reporter=reporter)
 
     try:
         all_lectures = _enumerate_lectures(client, db, reporter)
-        _drive_lectures(
+        failures = _drive_lectures(
             client, db, scheduler, transcriber, summarizer, reporter,
             all_lectures, email_items,
         )
@@ -340,7 +343,20 @@ def run():
 
     _send_email(emailer, db, reporter, email_items)
     reporter.run_footer()
+    return failures
+
+
+def main() -> None:
+    failures = run()
+    print(f"Failed lecture summaries: {failures}", flush=True)
+    # Actions evaluates this result after database deployment. Unhandled
+    # pipeline errors still fail the Run step immediately.
+    if output := os.environ.get("GITHUB_OUTPUT"):
+        with open(output, "a", encoding="utf-8") as stream:
+            print(f"summary_failures={failures}", file=stream)
+    elif failures:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
-    run()
+    main()

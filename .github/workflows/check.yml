@@ -171,6 +171,7 @@ jobs:
           fi
 
       - name: Run
+        id: pipeline
         timeout-minutes: 350
         env:
           StuId: ${{ secrets.STUID }}
@@ -262,6 +263,16 @@ jobs:
           git commit -q -m "chore: update encrypted database (sharded v2)"
           git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${{ github.repository }}.git"
           git push --force origin data
+
+      - name: Check lecture summaries
+        if: ${{ !cancelled() && steps.pipeline.outcome == 'success' }}
+        env:
+          SUMMARY_FAILURES: ${{ steps.pipeline.outputs.summary_failures }}
+        run: |
+          if [[ "$SUMMARY_FAILURES" != "0" ]]; then
+            echo "::error::Failed lecture summaries: ${SUMMARY_FAILURES:-missing result}. See the Run step."
+            exit 1
+          fi
 
   request-cleanup:
     needs: check

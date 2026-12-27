@@ -1,8 +1,7 @@
 """Per-lecture state machine: prefetch → ASR → OCR drain → summarize → release.
 
-One ``LectureRunner`` instance drives one lecture from "started" to either
-"summary saved" or "deliberately skipped".  The class is single-use — make a
-new instance per lecture so error state can't leak across runs.
+One ``LectureRunner`` instance drives all lectures in one run. Count final
+summary failures here, after the summarizer has exhausted its fallbacks.
 
 Phases (named like the original ``main.process_lecture`` for diff-friendly
 log greps):
@@ -68,6 +67,7 @@ class LectureRunner:
         self._transcriber = transcriber
         self._summarizer = summarizer
         self._reporter = reporter
+        self.summary_failures = 0
         self._ppt = PPTPipeline(db, scheduler, reporter)
         # Official-transcript segments fetched during the prefetch decision
         # (``_needs_audio``), keyed by sub_id, so ``_get_transcript`` doesn't
@@ -382,12 +382,13 @@ class LectureRunner:
             summary, model_used = self._summarizer.summarize(
                 course_title, prompt_text,
             )
+            self._db.update_summary(sub_id, summary, model_used)
             self._reporter.info(
                 f"    [OK] Summary by {model_used}: {len(summary)} chars"
             )
-            self._db.update_summary(sub_id, summary, model_used)
             return summary
         except Exception as e:
+            self.summary_failures += 1
             self._reporter.info(
                 f"    [FAIL] Summarization error: {type(e).__name__}: {e}"
             )

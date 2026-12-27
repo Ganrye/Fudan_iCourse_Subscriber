@@ -38,6 +38,7 @@
 | `UIS_TOTP_SECRET` | ✅ | 二次验证要求的动态口令（OTP）（见下） | `XXW33***********` |
 | `COURSE_IDS` | ✅ | 要监控的课程 ID，多个用英文逗号分隔 | `35472,30251` |
 | `DASHSCOPE_API_KEY` | ⬜ | ModelScope 平台 API Key | `ms-xxxxxxxx` |
+| `DASHSCOPE_BASE_URL` | ⬜ | 魔搭 API-Inference 地址，留空使用默认值 | `https://api-inference.modelscope.cn/v1` |
 | `DEEPSEEK_API_KEY` | ⬜ | DeepSeek API Key（推荐） | `sk-xxxxxxxx` |
 | `GEMINI_API_KEY` | ⬜ | Gemini API Key | `AIza...` |
 | `SMTP_EMAIL` | ✅ | 用于发送邮件的 QQ 邮箱 | `123456@qq.com` |
@@ -69,9 +70,17 @@
 
 | 服务商 | 获取方式 | 免费额度 |
 |---|---|---|
-| **ModelScope**（`DASHSCOPE_API_KEY`） | [API 密钥管理](https://modelscope.cn/my/myaccesstoken) | 每天 2000 次免费调用，推荐 |
+| **ModelScope**（`DASHSCOPE_API_KEY`） | [API 密钥管理](https://modelscope.cn/my/myaccesstoken) | 按模型和账户实际额度计算 |
 | **DeepSeek**（`DEEPSEEK_API_KEY`） | [DeepSeek Platform](https://platform.deepseek.com/) | 注册赠额度 |
 | **Gemini**（`GEMINI_API_KEY`） | [Google AI Studio](https://aistudio.google.com/) | flash模型每日免费额度 |
+
+#### 单独验证魔搭模型
+
+只使用魔搭时，配置 `DASHSCOPE_API_KEY` 即可。可在 **Actions → ModelScope API test → Run workflow** 选择 `main`，或在已设置环境变量的本地终端执行 `python scripts/test_modelscope.py`。两种方式任选其一，每次都会向魔搭发送一条简短请求，可能消耗额度。测试不重试、不切换模型，也不访问课程、数据库或邮箱。
+
+脚本测试 `deepseek-ai/DeepSeek-V4.1-Flash-1214`。只有 HTTP 2xx 且 `choices[0].message.content` 包含非空文本才算通过。通过后可将这个 ID 放在 `src/runtime/config.py` 中 `modelscope` 的 `models` 列表首位，测试本身不会更改配置。
+
+失败时请结合 HTTP 状态码和响应正文判断。无 Provider 时核对模型 ID 和服务状态。遇到 `429 Throttling.ServiceOverloaded` 时稍后再测，明确提示额度不足时查看账户额度，401 或 403 时检查密钥和访问权限。请勿将密钥写入代码或日志。
 
 ### 第 5 步：获取 QQ 邮箱 SMTP 授权码
 
@@ -86,7 +95,7 @@
 - **手动触发**：进入仓库 → Actions → **iCourse Check** → Run workflow
 - **立即触发**：也可通过前端页面点击「触发订阅检查」按钮
 
-首次运行会处理所有已有录播，后续只处理新增课次。
+首次运行会处理所有已有录播，后续处理新增和待重试课次。`iCourse Check` 和 `Single Run` 会继续处理后续课次，并在数据库部署步骤之后执行 `Check lecture summaries`。如果本轮仍有课次总结失败，工作流将标记为失败。备用模型成功和正常跳过不计入失败数。
 
 ### 更新你的程序
 

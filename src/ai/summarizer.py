@@ -2,7 +2,7 @@
 
 import time
 
-from openai import OpenAI
+from openai import APIStatusError, OpenAI
 
 from src.runtime import config
 
@@ -106,8 +106,10 @@ class Summarizer:
             timeout=180,
         )
         if not response.choices:
-            raise ValueError("API returned empty choices — likely content filter or quota exceeded")
+            raise ValueError("API returned empty choices")
         result = response.choices[0].message.content
+        if not isinstance(result, str) or not result.strip():
+            raise ValueError("API returned empty message content")
         elapsed = time.time() - t0
         # Token usage helps explain run cost — every provider's billing is
         # token-based, and rate-limit decisions key off prompt size much
@@ -150,9 +152,13 @@ class Summarizer:
                     result = self._call_llm(client, model, title, content)
                     return (result, model_id)
                 except Exception as e:
+                    detail = str(e)
+                    if isinstance(e, APIStatusError):
+                        detail = f"HTTP {e.status_code} - {e.response.text or detail}"
+                    detail = detail.replace(provider["api_key"], "***")
                     print(f"[Summarizer] {model_id} failed: "
-                          f"{type(e).__name__}: {e}")
-                    errors.append(f"{model_id}: {e}")
+                          f"{type(e).__name__}: {detail}")
+                    errors.append(f"{model_id}: {detail}")
 
         raise RuntimeError(
             "All LLM models failed:\n" + "\n".join(errors)
