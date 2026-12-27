@@ -1,4 +1,6 @@
 import os
+from collections.abc import Iterator
+from itertools import groupby, zip_longest
 
 STUDENT_ID = os.environ.get("StuId", "")
 PASSWORD = os.environ.get("UISPsw", "")
@@ -20,7 +22,9 @@ USER_AGENT = (
     "Chrome/120.0.0.0 Safari/537.36"
 )
 
-# 程序从上到下尝试供应商，每家按 models 的顺序逐个尝试，成功即停止。
+# 按配置顺序尝试，成功即停止。相邻且 fallback_group 相同的供应商先各试第一个模型，
+# 再各试第二个模型。这里按魔搭 Pro → 官方 Pro → 魔搭 Flash → 官方 Flash 回退。
+# 不指定 fallback_group 的供应商仍按自己的 models 顺序逐个尝试。
 # 移动整个 {...} 配置块即可调整优先级。例如把 custom_2 移到最前面就会优先使用它。
 #
 # 除内置供应商外，最多可接入两个兼容 OpenAI Chat Completions 的端点，无需修改工作流。
@@ -35,21 +39,24 @@ USER_AGENT = (
 MODEL_PROVIDERS: list[dict] = [
     {
         "name": "modelscope",
+        "fallback_group": "deepseek_models",
         "api_key_env": "DASHSCOPE_API_KEY",
         "base_url_env": "DASHSCOPE_BASE_URL",
         "default_base_url": "https://api-inference.modelscope.cn/v1/",
         "models": [
             "deepseek-ai/DeepSeek-V4-Pro-0813",
-            "deepseek-ai/DeepSeek-V4.1-Flash",
+            "deepseek-ai/DeepSeek-V4.1-Flash-1214",
         ],
     },
     {
         "name": "deepseek",
+        "fallback_group": "deepseek_models",
         "api_key_env": "DEEPSEEK_API_KEY",
         "base_url_env": "DEEPSEEK_BASE_URL",
         "default_base_url": "https://api.deepseek.com/v1",
         "models": [
-            "deepseek-v4-flash",
+            "deepseek-v4-pro",
+            "deepseek-flash",
         ],
     },
     {
@@ -85,7 +92,7 @@ def resolve_model_providers() -> list[dict]:
     dict keys on name and would otherwise collide).
 
     Returns:
-        list of {name, api_key, base_url, models}.
+        list of {name, api_key, base_url, models, fallback_group}.
     """
     resolved: list[dict] = []
     by_name: dict[str, dict] = {}
@@ -107,6 +114,7 @@ def resolve_model_providers() -> list[dict]:
             continue
         entry = {
             "name": p["name"],
+            "fallback_group": p.get("fallback_group"),
             "api_key": api_key,
             "base_url": base_url,
             "models": models,
@@ -114,6 +122,21 @@ def resolve_model_providers() -> list[dict]:
         resolved.append(entry)
         by_name[p["name"]] = entry
     return resolved
+
+
+def iter_model_attempts(providers: list[dict]) -> Iterator[tuple[dict, str]]:
+    """Interleave models only within an explicitly grouped set of providers."""
+    for group, entries in groupby(providers, key=lambda p: p.get("fallback_group")):
+        if not group:
+            for provider in entries:
+                for model in provider["models"]:
+                    yield provider, model
+            continue
+        members = list(entries)
+        for tier in zip_longest(*(p["models"] for p in members)):
+            for provider, model in zip(members, tier):
+                if model is not None:
+                    yield provider, model
 
 
 # Legacy compatibility shims (kept so other modules importing these don't break)

@@ -1,4 +1,4 @@
-"""LLM-based course lecture summarization via ModelScope API."""
+"""Course lecture summarization with ordered model fallback."""
 
 import time
 
@@ -70,8 +70,7 @@ SYSTEM_PROMPT= r"""你是一个专业的课程助教。你的任务是根据用�
 class Summarizer:
     """Course lecture summarizer with multi-provider fallback.
 
-    Iterates config.MODEL_PROVIDERS in declared order. Within each provider,
-    tries each model in declared order. Returns the first successful result.
+    Follows config.iter_model_attempts and returns the first nonempty result.
     Setting only DASHSCOPE_API_KEY still works because the default
     MODEL_PROVIDERS list ships a modelscope entry that reads it.
     """
@@ -84,9 +83,13 @@ class Summarizer:
                 "Set at least one provider's API key (e.g. DASHSCOPE_API_KEY)."
             )
         self._clients = {
-            p["name"]: OpenAI(api_key=p["api_key"], base_url=p["base_url"])
+            # One request per route. A hidden SDK retry could duplicate a paid
+            # completion after a timeout or immediately repeat a throttled call.
+            p["name"]: OpenAI(api_key=p["api_key"], base_url=p["base_url"], max_retries=0)
             for p in self.providers
         }
+        # One Summarizer is shared by the lectures in a single pipeline run.
+        self._unavailable: set[str] = set()
 
     def _call_llm(self, client: OpenAI, model: str,
                   title: str, content: str) -> str:
@@ -133,7 +136,7 @@ class Summarizer:
         return result
 
     def summarize(self, title: str, content: str) -> tuple[str, str]:
-        """Summarize lecture, trying providers in MODEL_PROVIDERS order.
+        """Summarize a lecture in the configured fallback order.
 
         Returns (summary, model_used) where model_used is "{provider}/{model}".
 
@@ -144,21 +147,31 @@ class Summarizer:
             return ("（内容为空）", "")
 
         errors = []
-        for provider in self.providers:
-            client = self._clients[provider["name"]]
-            for model in provider["models"]:
-                model_id = f"{provider['name']}/{model}"
-                try:
-                    result = self._call_llm(client, model, title, content)
-                    return (result, model_id)
-                except Exception as e:
+        for provider, model in config.iter_model_attempts(self.providers):
+            name = provider["name"]
+            model_id = f"{name}/{model}"
+            if model_id in self._unavailable:
+                errors.append(f"{model_id}: skipped after HTTP 400 (no provider) earlier in this run")
+                continue
+            try:
+                result = self._call_llm(self._clients[name], model, title, content)
+                return result, model_id
+            except Exception as e:
+                if isinstance(e, APIStatusError) and e.status_code in (401, 403):
+                    # Providers may echo partial keys that exact redaction misses.
+                    detail = f"HTTP {e.status_code} - check {name} credentials and permissions"
+                elif isinstance(e, APIStatusError):
+                    detail = f"HTTP {e.status_code} - {e.response.text or str(e)}"
+                    if (name == "modelscope" and e.status_code == 400
+                            and "has no provider supported" in detail.lower()):
+                        self._unavailable.add(model_id)
+                        print(f"[Summarizer] Skipping {model_id} for the rest of this run.")
+                else:
                     detail = str(e)
-                    if isinstance(e, APIStatusError):
-                        detail = f"HTTP {e.status_code} - {e.response.text or detail}"
-                    detail = detail.replace(provider["api_key"], "***")
-                    print(f"[Summarizer] {model_id} failed: "
-                          f"{type(e).__name__}: {detail}")
-                    errors.append(f"{model_id}: {detail}")
+                detail = detail.replace(provider["api_key"], "***")
+                print(f"[Summarizer] {model_id} failed: "
+                      f"{type(e).__name__}: {detail}")
+                errors.append(f"{model_id}: {detail}")
 
         raise RuntimeError(
             "All LLM models failed:\n" + "\n".join(errors)

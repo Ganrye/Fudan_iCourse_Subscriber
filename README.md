@@ -45,7 +45,7 @@
 | `SMTP_PASSWORD` | ✅ | QQ 邮箱 SMTP **授权码**（不是登录密码） | `abcdefghijklmnop` |
 | `RECEIVER_EMAIL` | ✅ | 接收摘要邮件的邮箱 | `you@m.fudan.edu.com` |
 
-> 至少配置一个 LLM API Key（DASHSCOPE、DEEPSEEK 或 GEMINI）。程序按配置顺序自动回退尝试。如果需要选择其他的LLM供应商，可以在`src\runtime\config.py`路径下自定义供应商。
+> 至少配置一个 LLM API Key。魔搭和 DeepSeek 官方密钥分别填写在各自的 Secret 中。只填密钥原文，无需引号、变量名或 `Bearer` 前缀。
 
 #### 配置动态口令二次验证（TOTP）
 
@@ -71,14 +71,27 @@
 | 服务商 | 获取方式 | 免费额度 |
 |---|---|---|
 | **ModelScope**（`DASHSCOPE_API_KEY`） | [API 密钥管理](https://modelscope.cn/my/myaccesstoken) | 按模型和账户实际额度计算 |
-| **DeepSeek**（`DEEPSEEK_API_KEY`） | [DeepSeek Platform](https://platform.deepseek.com/) | 注册赠额度 |
+| **DeepSeek**（`DEEPSEEK_API_KEY`） | [DeepSeek Platform](https://platform.deepseek.com/) | 按[官方价格](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)计费 |
 | **Gemini**（`GEMINI_API_KEY`） | [Google AI Studio](https://aistudio.google.com/) | flash模型每日免费额度 |
+
+#### 课程总结顺序
+
+同时配置魔搭和 DeepSeek 官方密钥时，按下表顺序尝试。收到非空总结后立即停止，缺少相应密钥时跳过该渠道。**魔搭 Pro 失败后会直接调用付费的官方 Pro**。
+
+| 顺序 | 渠道 | 模型 ID |
+|---|---|---|
+| 1 | 魔搭 Pro | `deepseek-ai/DeepSeek-V4-Pro-0813` |
+| 2 | DeepSeek 官方 Pro | `deepseek-v4-pro` |
+| 3 | 魔搭 Flash | `deepseek-ai/DeepSeek-V4.1-Flash-1214` |
+| 4 | DeepSeek 官方 Flash | `deepseek-flash` |
+
+每个候选模型每节课最多请求一次。魔搭若明确返回 HTTP 400 `has no provider supported`，本轮剩余课次会跳过该模型，下次运行重新尝试。其他已配置的供应商仍排在这四项之后。可在 `src/runtime/config.py` 中调整。
 
 #### 单独验证魔搭模型
 
 只使用魔搭时，配置 `DASHSCOPE_API_KEY` 即可。可在 **Actions → ModelScope API test → Run workflow** 选择 `main`，或在已设置环境变量的本地终端执行 `python scripts/test_modelscope.py`。两种方式任选其一，每次都会向魔搭发送一条简短请求，可能消耗额度。测试不重试、不切换模型，也不访问课程、数据库或邮箱。
 
-脚本测试 `deepseek-ai/DeepSeek-V4.1-Flash-1214`。只有 HTTP 2xx 且 `choices[0].message.content` 包含非空文本才算通过。通过后可将这个 ID 放在 `src/runtime/config.py` 中 `modelscope` 的 `models` 列表首位，测试本身不会更改配置。
+脚本只测试表中的魔搭 Flash。只有 HTTP 2xx 且 `choices[0].message.content` 包含非空文本才算通过。测试不会更改配置或调用官方付费接口。
 
 失败时请结合 HTTP 状态码和响应正文判断。无 Provider 时核对模型 ID 和服务状态。遇到 `429 Throttling.ServiceOverloaded` 时稍后再测，明确提示额度不足时查看账户额度，401 或 403 时检查密钥和访问权限。请勿将密钥写入代码或日志。
 
