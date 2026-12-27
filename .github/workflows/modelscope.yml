@@ -1,0 +1,23 @@
+name: ModelScope API test
+
+on:
+  push:
+    branches: [test/modelscope-1214-02664ca]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    if: github.event.created && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test one ModelScope completion
+        env:
+          DASHSCOPE_API_KEY: ${{ secrets.DASHSCOPE_API_KEY }}
+          DASHSCOPE_BASE_URL: ${{ secrets.DASHSCOPE_BASE_URL }}
+        run: python3 -I scripts/test_modelscope.py
