@@ -35,7 +35,7 @@ class ModelScopeProbeTests(unittest.TestCase):
             request.assert_called_once()
             self.assertEqual(request.call_args.args, ("POST", "/v1/chat/completions"))
             payload = json.loads(request.call_args.kwargs["body"])
-            self.assertEqual(payload["model"], "deepseek-ai/DeepSeek-V4.1-Flash-1214")
+            self.assertEqual(payload["model"], "Qwen/Qwen3.5-27B")
             self.assertEqual(len(payload["messages"]), 1)
 
     def test_no_request_with_missing_key_or_untrusted_endpoint(self):

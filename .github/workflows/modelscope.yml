@@ -1,13 +1,15 @@
 name: ModelScope API test
 
 on:
-  workflow_dispatch:
+  push:
+    branches: [test/modelscope-qwen35-27b-8129bc5]
 
 permissions:
   contents: read
 
 jobs:
   probe:
+    if: github.event.created && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
