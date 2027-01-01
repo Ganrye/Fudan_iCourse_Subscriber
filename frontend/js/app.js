@@ -248,7 +248,7 @@ document.addEventListener("alpine:init", () => {
     view: "loading", error: null, loadingMsg: "",
     agent: null, agentError: "",
     toast: null, toastType: "success",
-    courses: [], lectures: [],
+    courses: [], lectures: [], periodsByCourse: {},
     currentCourse: null, currentLecture: null,
     currentPptPages: [],
     detailView: "summary",
@@ -346,7 +346,7 @@ document.addEventListener("alpine:init", () => {
           );
         }
 
-        this.courses = this._sortCoursesByStar(ICS.db.getCourses());
+        this._refreshCourses();
         this.view = "courses";
       } catch (e) {
         this.error = e.message;
@@ -365,7 +365,7 @@ document.addEventListener("alpine:init", () => {
       params = params || {};
       this.error = null;
       if (view === "courses") {
-        this.courses = this._sortCoursesByStar(ICS.db.getCourses());
+        this._refreshCourses();
       }
       else if (view === "lectures" && params.courseId) {
         this.currentCourse = this.courses.find(x => x.course_id === params.courseId) || { course_id: params.courseId, title: "...", teacher: "" };
@@ -394,6 +394,17 @@ document.addEventListener("alpine:init", () => {
       }
       this.view = view;
       if (view !== "lectures") this.exportDialogOpen = false;
+    },
+    _refreshCourses() {
+      const courses = ICS.db.getCourses();
+      this.courses = this._sortCoursesByStar(courses);
+      // The subscription catalog also includes courses without local lectures.
+      this.periodsByCourse = Object.fromEntries(courses.map(c => [c.course_id, c.periods]));
+    },
+    courseInfo(course) {
+      if (!course?.course_id) return "";
+      const periods = this.periodsByCourse[course.course_id];
+      return "课程 ID " + course.course_id + (periods ? " · " + periods : "");
     },
     _sortCoursesByStar(list) {
       // Stable two-key sort: starred first (descending = pinned), then

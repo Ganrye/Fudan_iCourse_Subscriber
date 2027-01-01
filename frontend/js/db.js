@@ -163,17 +163,38 @@ function _queryAll(sql, params, db = _db) {
   return results;
 }
 
+// Use the periods actually recorded for this course ID. A make-up class
+// may fall on another weekday, so don't infer a weekly timetable from dates.
+function _coursePeriods(titles) {
+  const periods = new Map();
+  for (const title of (titles || "").split("\n")) {
+    const match = title.match(/第\s*(\d{1,2})(?:\s*[-–—~～至]\s*(\d{1,2}))?\s*节/);
+    if (!match) continue;
+    const start = Number(match[1]);
+    const end = Number(match[2] || match[1]);
+    if (!start || end < start) continue;
+    const label = start === end ? `第${start}节` : `第${start}-${end}节`;
+    periods.set(label, { start, end, label });
+  }
+  return [...periods.values()]
+    .sort((a, b) => a.start - b.start || a.end - b.end)
+    .map(p => p.label).join("、");
+}
+
 function _getCourses(db = _db) {
   return _queryAll(`
     SELECT c.course_id AS course_id, c.title AS title, c.teacher AS teacher,
            COUNT(CASE WHEN l.summary IS NOT NULL THEN 1 END) AS summary_count,
            COUNT(l.sub_id) AS total_count,
+           GROUP_CONCAT(l.sub_title, char(10)) AS lecture_titles,
            MAX(l.processed_at) AS last_updated
     FROM courses c
     LEFT JOIN lectures l ON c.course_id = l.course_id
     GROUP BY c.course_id
     ORDER BY last_updated DESC NULLS LAST, c.course_id
-  `, [], db);
+  `, [], db).map(({ lecture_titles, ...course }) => ({
+    ...course, periods: _coursePeriods(lecture_titles),
+  }));
 }
 
 // Sort key parsed straight from sub_title — we deliberately do NOT trust the
